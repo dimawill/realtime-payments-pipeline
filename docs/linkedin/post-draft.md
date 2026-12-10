@@ -1,7 +1,7 @@
-# LinkedIn post: DRAFT for review (do not post before the AWS run)
+# LinkedIn post: DRAFT for review (AWS figures filled in from results/aws/)
 
 Images: `01-exposure.png`, `02-time-to-decision.png`, plus the exported architecture diagram.
-Fill the [BRACKETS] after the AWS deployment is measured. Delete any line you can't back up.
+Delete any line you can't back up. Figures below come from `results/aws/run4-efo-40eps-batch10.json`.
 
 ---
 
@@ -22,9 +22,11 @@ What's in it:
 - Kinesis → Lambda → DynamoDB, with an SQS dead-letter queue and replay
 - One shared scorer, so the comparison isolates timing
 - AWS CDK (Python), tests for decision parity with the local version
-- On AWS: [MEASURED p50 / p95 ms, cold starts included, N events at X/s]
+- On AWS, measured: median 134 ms, p95 252 ms, p99 335 ms, slowest 1.04 s (5,000 events at 40/s, cold starts included). Same decisions as the local run, event for event.
 
-What it isn't: synthetic data, a transparent rule set rather than a model, gross exposure before cost-sharing or recoveries, one run in one region. [Streaming latency locally includes a modelled 5 ms hop; the AWS figure replaces it.]
+The honest part: my local model assumed a 5 ms hop. My first AWS runs showed 31 seconds, then 1.8 seconds. The cause was my own load generator: it sent 100 events at a time, so every batch arrived as a burst and queued behind itself. Sending steadily gave 134 ms. Measuring it properly changed the answer by 100x in both directions.
+
+What it isn't: synthetic data, a transparent rule set rather than a model, gross exposure before cost-sharing or recoveries, one run per configuration in one region, latency measured from Kinesis arrival (not from the payment app). I also haven't isolated how much of the gain is enhanced fan-out and how much is steadier load.
 
 Code, tests and the benchmark are open: https://github.com/dimawill/realtime-payments-pipeline
 

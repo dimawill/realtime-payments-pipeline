@@ -90,13 +90,39 @@ python -m rtpipeline.aws.runner measure --stack RealtimePayments-dev --out resul
 cdk destroy
 ```
 
-Status: the stack synthesises and its template is tested in CI; the handler is tested against
-fake tables for parity with the local scorer. It has **not been deployed or measured yet**, so no
-AWS latency figure is claimed anywhere in this repo. Measured latency will be decision time minus
-Kinesis arrival time (ms resolution, cold starts included, producer leg excluded).
+### Measured on AWS (single account, us-east-1, 5,000 synthetic events, one run each)
+
+Latency = Lambda decision time minus Kinesis arrival time (ms resolution, cold starts included,
+producer leg excluded). Decisions matched the local scorer exactly in every run (0 mismatches).
+Raw files are in `results/aws/`.
+
+| Run | Consumer | Send rate / batch | p50 | p95 | p99 | max |
+|---|---|---|---|---|---|---|
+| 1 | polling | 200/s, 100 per call | 31.1 s | 55.8 s | 58.4 s | 59.8 s |
+| 2 | polling | 40/s, 100 per call | 1.79 s | 2.89 s | 3.18 s | 3.74 s |
+| 3 | enhanced fan-out | 40/s, 100 per call | 0.88 s | 1.75 s | 2.81 s | 3.64 s |
+| **4** | **enhanced fan-out** | **40/s, 10 per call** | **134 ms** | **252 ms** | **335 ms** | **1.04 s** |
+
+How to read this, honestly:
+
+- Run 1 saturated the setup (it scored roughly 80 events/s with 2 shards and one Lambda per
+  shard), so events queued. That is a capacity result, not a latency result.
+- Runs 2 and 3 sent 100 events per call every 2.5 s. They arrive as a burst and are scored one
+  after another, so the wait is mostly queueing caused by the load generator. Run 4 sends 10
+  per call, which is a steadier arrival pattern, and is the only run I would quote as latency.
+- Enhanced fan-out was introduced between runs 2 and 3, and the batch size changed between
+  runs 3 and 4. I did **not** run polling at 10 per call, so this repo does not claim how much
+  of the gain comes from enhanced fan-out.
+- The local benchmark assumed a 5 ms hop. The measured median on AWS is 134 ms, still far inside
+  the 2 s release window, and the slowest event in run 4 (about 1.04 s) was also inside it.
+- One run per configuration, one region, synthetic load at 40 events/s. Not a capacity or
+  production claim. Cost was not measured.
+
+Reproduce: `cdk deploy -c consumer=efo`, then `reset`, `send --rate 40` and `measure` with the
+runner commands above, then `cdk destroy`.
 
 ## Not yet done
 
-- Deploying the AWS stack and recording its measured latency and cost.
-- Cost measurement for any deployed version.
+- Cost measurement for the deployed stack, and repeat runs for variance.
+- A polling run at 10 events per call, to separate the enhanced fan-out effect from the batch-size effect.
 - Model-based scoring; the current scorer is a transparent rule set by design.

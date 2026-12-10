@@ -1,0 +1,25 @@
+{
+  "events_sent": 5000,
+  "decisions_recorded": 4978,
+  "latency_ms": {
+    "p50": 31111.15,
+    "p95": 55848.045,
+    "p99": 58386.539999999986,
+    "max": 59796.8
+  },
+  "parity_with_local_scorer": {
+    "compared": 4978,
+    "mismatches": 0,
+    "note": "Mismatches can legitimately occur if Kinesis delivers events from different shards out of global time order; per-account order is preserved."
+  },
+  "caveats": [
+    "Latency = Lambda decision time minus Kinesis approximateArrivalTimestamp (ms resolution); it excludes the producer to Kinesis leg.",
+    "Cold starts are included.",
+    "Single run, one region, synthetic load at the stated rate."
+  ],
+  "meta": {
+    "stack": "RealtimePayments-dev",
+    "seed": 42,
+    "measured_at": "2026-12-10T19:36:00Z"
+  }
+}
