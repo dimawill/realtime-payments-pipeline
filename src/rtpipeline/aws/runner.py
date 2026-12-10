@@ -86,6 +86,8 @@ def main(argv=None) -> None:
     ap.add_argument("--events", type=int, default=5000)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--rate", type=float, default=200.0, help="events per second to send")
+    ap.add_argument("--batch", type=int, default=10,
+                    help="records per PutRecords call; large batches arrive as bursts and inflate measured latency")
     ap.add_argument("--out", default="results-aws.json")
     a = ap.parse_args(argv)
 
@@ -122,7 +124,7 @@ def main(argv=None) -> None:
 
     elif a.cmd == "send":
         kin = boto3.client("kinesis")
-        step = 100
+        step = max(1, min(500, a.batch))
         t0 = time.time()
         for i in range(0, len(ds.events), step):
             chunk = ds.events[i:i + step]
