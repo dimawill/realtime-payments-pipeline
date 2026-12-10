@@ -75,9 +75,28 @@ src/rtpipeline/
 tests/           unit, parity, DLQ and reproducibility tests
 ```
 
+## AWS target (CDK, Python)
+
+`infra/` defines the same decisioning on AWS: Kinesis Data Streams (keyed by account) → Lambda
+scorer (the same `FraudScorer`, state in DynamoDB) → decisions table, with an SQS dead-letter
+queue and CloudWatch alarms. Everything is destroy-on-delete and nothing is public.
+
+```bash
+pip install -r infra/requirements.txt
+cd infra && cdk deploy                                   # dev stack, your own AWS account
+python -m rtpipeline.aws.runner seed    --stack RealtimePayments-dev
+python -m rtpipeline.aws.runner send    --stack RealtimePayments-dev --rate 200
+python -m rtpipeline.aws.runner measure --stack RealtimePayments-dev --out results-aws.json
+cdk destroy
+```
+
+Status: the stack synthesises and its template is tested in CI; the handler is tested against
+fake tables for parity with the local scorer. It has **not been deployed or measured yet**, so no
+AWS latency figure is claimed anywhere in this repo. Measured latency will be decision time minus
+Kinesis arrival time (ms resolution, cold starts included, producer leg excluded).
+
 ## Not yet done
 
-- A deployed AWS version, with real measured latency in place of the modelled hop.
-- A real Kafka (or Kinesis) adapter behind the same producer and consumer interface.
+- Deploying the AWS stack and recording its measured latency and cost.
 - Cost measurement for any deployed version.
 - Model-based scoring; the current scorer is a transparent rule set by design.

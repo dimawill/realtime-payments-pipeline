@@ -46,6 +46,25 @@ class FraudScorer:
             st.mean += (ev.amount_gbp - st.mean) / st.n
             st.payees.add(ev.payee_id)
 
+    def export_state(self, account_id: str) -> dict | None:
+        """Plain-data snapshot of one account's state (for an external store such as DynamoDB)."""
+        st = self._state.get(account_id)
+        if st is None:
+            return None
+        return {"n": st.n, "mean": st.mean, "payees": sorted(st.payees), "recent": list(st.recent)}
+
+    def import_state(self, account_id: str, data: dict | None) -> None:
+        """Load one account's state from a snapshot made by export_state (None = unseen account)."""
+        if data is None:
+            self._state.pop(account_id, None)
+            return
+        st = _AccountState()
+        st.n = int(data["n"])
+        st.mean = float(data["mean"])
+        st.payees = set(data["payees"])
+        st.recent = deque(float(t) for t in data["recent"])
+        self._state[account_id] = st
+
     def score(self, ev: PaymentEvent) -> Score:
         c = self.cfg
         st = self._state.get(ev.account_id)

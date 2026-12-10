@@ -33,3 +33,20 @@ jobs:
           path: |
             dashboard/index.html
             results.json
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -e ".[dev]" -r infra/requirements.txt
+      - run: pytest -q tests/test_infra.py
+      - name: cdk synth (no AWS credentials needed)
+        working-directory: infra
+        run: npx --yes aws-cdk@2 synth --quiet --no-version-reporting
