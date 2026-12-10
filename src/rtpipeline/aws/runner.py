@@ -1,6 +1,7 @@
 """Operator CLI for the deployed stack: seed account history, send synthetic load, measure.
 
     python -m rtpipeline.aws.runner seed    --stack RealtimePayments-dev
+    python -m rtpipeline.aws.runner reset   --stack RealtimePayments-dev   # clear tables + reseed
     python -m rtpipeline.aws.runner send    --stack RealtimePayments-dev --rate 200
     python -m rtpipeline.aws.runner measure --stack RealtimePayments-dev --out results-aws.json
 
@@ -80,7 +81,7 @@ def _outputs(stack: str) -> dict:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="rtpipeline.aws.runner")
-    ap.add_argument("cmd", choices=["seed", "send", "measure"])
+    ap.add_argument("cmd", choices=["seed", "reset", "send", "measure"])
     ap.add_argument("--stack", default="RealtimePayments-dev")
     ap.add_argument("--events", type=int, default=5000)
     ap.add_argument("--seed", type=int, default=42)
@@ -94,7 +95,26 @@ def main(argv=None) -> None:
     out = _outputs(a.stack)
     ddb = boto3.resource("dynamodb")
 
-    if a.cmd == "seed":
+    if a.cmd == "reset":
+        # Clear both tables, then reseed, so a rerun starts from the same state as a fresh deploy.
+        for name, key in ((out["DecisionsTable"], "event_id"), (out["StateTable"], "account_id")):
+            tbl, n, kw = ddb.Table(name), 0, {"ProjectionExpression": key}
+            with tbl.batch_writer() as bw:
+                while True:
+                    r = tbl.scan(**kw)
+                    for it in r["Items"]:
+                        bw.delete_item(Key={key: it[key]})
+                        n += 1
+                    if "LastEvaluatedKey" not in r:
+                        break
+                    kw["ExclusiveStartKey"] = r["LastEvaluatedKey"]
+            print(f"cleared {n} items from {name}")
+        with ddb.Table(out["StateTable"]).batch_writer() as bw:
+            for item in seed_items(ds):
+                bw.put_item(Item=item)
+        print(f"reseeded {len(seed_items(ds))} accounts")
+
+    elif a.cmd == "seed":
         with ddb.Table(out["StateTable"]).batch_writer() as bw:
             for item in seed_items(ds):
                 bw.put_item(Item=item)
