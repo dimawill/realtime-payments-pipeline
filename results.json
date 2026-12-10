@@ -1,0 +1,263 @@
+{
+  "meta": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v1478-x86_64-with-glibc2.39",
+    "seed": 42,
+    "n_events": 50000,
+    "n_accounts": 400,
+    "fraud_events": 500,
+    "fraud_incidents": 338,
+    "malformed_events": 186,
+    "release_window_s": 2.0,
+    "reimbursement_cap_gbp": 85000.0
+  },
+  "assumptions": [
+    "All data is synthetic and seeded. Nothing here is drawn from a real firm or real customers.",
+    "Fraud scoring is a transparent rule set shared by both pipelines, so decisions are identical and only timing differs. It is not a model-quality claim and detection rates should not be read as real-world performance.",
+    "Batch latency is modelled from the schedule (wait until the next run) plus that run's measured compute time.",
+    "Streaming processing time is measured per event on this machine and varies by hardware; the broker-to-consumer hop is a modelled constant.",
+    "The in-process broker reproduces Kafka-style semantics (keyed partitions, offsets, a DLQ) but is not Kafka.",
+    "A payment is 'stopped' only if it is flagged and the decision lands inside the release window.",
+    "Exposure is gross: min(amount, cap) summed over unstopped fraud, before any cost-sharing between firms, recoveries or optional excess.",
+    "The reimbursement cap and scope (Faster Payments and CHAPS, from 7 Oct 2024) follow the PSR's published APP scam rules; confirm against current rules before relying on them.",
+    "The streaming consumer is assumed to keep up with arrival rate. The in-process capacity figure excludes network, serialisation and disk I/O, so it is an upper bound, not a sizing guide.",
+    "Headline streaming latency is dominated by the modelled 5 ms hop; the measured in-process compute is microseconds. A real Kafka deployment would need to be measured.",
+    "Synthetic legitimate traffic is cleaner than real traffic, so the false-positive count is optimistic. Holding legitimate payments is a real customer cost of real-time blocking."
+  ],
+  "streaming": {
+    "decided_events": 49898,
+    "fraud_events": 500,
+    "fraud_detected": 344,
+    "fraud_stopped_before_release": 344,
+    "fraud_stopped_pct": 68.8,
+    "fraud_unstopped": 156,
+    "gross_exposure_gbp": 92456.62,
+    "cumulative_exposure_by_hour_gbp": [
+      71.47,
+      312.29,
+      587.56,
+      2094.73,
+      2349.21,
+      3965.87,
+      11508.36,
+      17518.43,
+      27147.31,
+      32451.92,
+      40651.16,
+      43220.27,
+      51156.06,
+      55379.79,
+      58965.02,
+      67077.2,
+      74272.15,
+      84869.19,
+      86381.39,
+      88476.58,
+      88762.98,
+      89121.83,
+      90239.82,
+      92456.62
+    ],
+    "legit_decided": 49398,
+    "legit_flagged": 1,
+    "legit_flag_rate_pct": 0.0,
+    "latency": {
+      "p50_s": 0.005002849,
+      "p95_s": 0.005003912,
+      "p99_s": 0.0050051698300000004,
+      "max_s": 0.011519024,
+      "mean_s": 0.005003381154314049
+    },
+    "dlq_replay_latency_s": 3600.0,
+    "processing_ms": {
+      "p50": 0.002849,
+      "p95": 0.003912,
+      "p99": 0.005169830000000024,
+      "max": 6.519024
+    },
+    "modelled_hop_ms": 5.0,
+    "in_process_capacity_events_per_s": 295757.0,
+    "peak_arrival_events_per_s_in_dataset": 7,
+    "dlq": {
+      "dlq_total": 186,
+      "consumer_lag_end": 0,
+      "dlq_by_reason": {
+        "amount_non_positive": 58,
+        "amount_not_numeric": 84,
+        "missing_account_id": 44
+      },
+      "dlq_replayed": 84,
+      "dlq_unrecovered": {
+        "amount_non_positive": 58,
+        "missing_account_id": 44
+      }
+    }
+  },
+  "batch": {
+    "hourly": {
+      "decided_events": 49814,
+      "fraud_events": 500,
+      "fraud_detected": 344,
+      "fraud_stopped_before_release": 0,
+      "fraud_stopped_pct": 0.0,
+      "fraud_unstopped": 500,
+      "gross_exposure_gbp": 448604.0,
+      "cumulative_exposure_by_hour_gbp": [
+        8625.87,
+        25580.72,
+        41457.31,
+        58178.95,
+        80132.19,
+        85820.12,
+        101862.39,
+        117529.07,
+        140782.05,
+        163046.73,
+        189761.24,
+        204226.06,
+        234271.34,
+        257181.08,
+        272377.69,
+        304043.32,
+        327865.07,
+        374467.14,
+        397476.77,
+        419373.9,
+        426364.4,
+        431883.22,
+        439726.97,
+        448604.0
+      ],
+      "legit_decided": 49314,
+      "legit_flagged": 1,
+      "legit_flag_rate_pct": 0.0,
+      "latency": {
+        "p50_s": 1796.737130772995,
+        "p95_s": 3417.6715702471947,
+        "p99_s": 3565.3394219500015,
+        "max_s": 3599.847592225,
+        "mean_s": 1800.5595176376987
+      },
+      "schedule": {
+        "interval_s": 3600.0,
+        "phase_s": 0.0,
+        "runs": 24
+      },
+      "rejected_unrecovered": {
+        "missing_account_id": 44,
+        "amount_non_positive": 58,
+        "amount_not_numeric": 84
+      }
+    },
+    "every_4h": {
+      "decided_events": 49814,
+      "fraud_events": 500,
+      "fraud_detected": 344,
+      "fraud_stopped_before_release": 0,
+      "fraud_stopped_pct": 0.0,
+      "fraud_unstopped": 500,
+      "gross_exposure_gbp": 448604.0,
+      "cumulative_exposure_by_hour_gbp": [
+        8625.87,
+        25580.72,
+        41457.31,
+        58178.95,
+        80132.19,
+        85820.12,
+        101862.39,
+        117529.07,
+        140782.05,
+        163046.73,
+        189761.24,
+        204226.06,
+        234271.34,
+        257181.08,
+        272377.69,
+        304043.32,
+        327865.07,
+        374467.14,
+        397476.77,
+        419373.9,
+        426364.4,
+        431883.22,
+        439726.97,
+        448604.0
+      ],
+      "legit_decided": 49314,
+      "legit_flagged": 1,
+      "legit_flag_rate_pct": 0.0,
+      "latency": {
+        "p50_s": 7193.289058797002,
+        "p95_s": 13677.498293211502,
+        "p99_s": 14256.48945619664,
+        "max_s": 14399.848158708,
+        "mean_s": 7203.560314347458
+      },
+      "schedule": {
+        "interval_s": 14400.0,
+        "phase_s": 0.0,
+        "runs": 6
+      },
+      "rejected_unrecovered": {
+        "missing_account_id": 44,
+        "amount_non_positive": 58,
+        "amount_not_numeric": 84
+      }
+    },
+    "nightly_0200": {
+      "decided_events": 49814,
+      "fraud_events": 500,
+      "fraud_detected": 344,
+      "fraud_stopped_before_release": 0,
+      "fraud_stopped_pct": 0.0,
+      "fraud_unstopped": 500,
+      "gross_exposure_gbp": 448604.0,
+      "cumulative_exposure_by_hour_gbp": [
+        8625.87,
+        25580.72,
+        41457.31,
+        58178.95,
+        80132.19,
+        85820.12,
+        101862.39,
+        117529.07,
+        140782.05,
+        163046.73,
+        189761.24,
+        204226.06,
+        234271.34,
+        257181.08,
+        272377.69,
+        304043.32,
+        327865.07,
+        374467.14,
+        397476.77,
+        419373.9,
+        426364.4,
+        431883.22,
+        439726.97,
+        448604.0
+      ],
+      "legit_decided": 49314,
+      "legit_flagged": 1,
+      "legit_flag_rate_pct": 0.0,
+      "latency": {
+        "p50_s": 44252.02635527401,
+        "p95_s": 73097.39610527398,
+        "p99_s": 89155.05581527401,
+        "max_s": 93600.069355274,
+        "mean_s": 44425.37060847591
+      },
+      "schedule": {
+        "interval_s": 86400.0,
+        "phase_s": 7200.0,
+        "runs": 1
+      },
+      "rejected_unrecovered": {
+        "missing_account_id": 44,
+        "amount_non_positive": 58,
+        "amount_not_numeric": 84
+      }
+    }
+  }
+}

@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch vs real-time payment fraud pipeline</title>
+<meta name="description" content="Illustrative proof of concept comparing batch and real-time fraud decisioning on synthetic payment data.">
+<style>
+  :root { color-scheme: light; }
+  .viz-root, body {
+    --page:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink-2:#666666;
+    --grid:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,0.10);
+    --stream:#257de0; --batch:#f47230; --good:#006c10;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) body {
+      color-scheme: dark;
+      --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink-2:#9c9c9c;
+      --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,0.10);
+      --stream:#338ced; --batch:#e76624; --good:#53c556;
+    }
+  }
+  :root[data-theme="dark"] body {
+    color-scheme: dark;
+    --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink-2:#9c9c9c;
+    --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,0.10);
+    --stream:#338ced; --batch:#e76624; --good:#53c556;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--page); color:var(--ink);
+    font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:32px 16px 56px; }
+  .eyebrow { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-2); margin:0 0 8px; }
+  h1 { font-size:clamp(24px,4vw,34px); line-height:1.15; margin:0 0 10px; font-weight:650; }
+  .lede { color:var(--ink-2); margin:0 0 16px; max-width:70ch; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 28px; padding:0; list-style:none; }
+  .chips li { font-size:12px; padding:3px 10px; border:1px solid var(--ring); border-radius:999px; background:var(--surface); color:var(--ink-2); }
+  .chips li.status { color:var(--ink); }
+  .card { background:var(--surface); border:1px solid var(--ring); border-radius:12px; padding:20px; margin:0 0 20px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:16px; margin:0 0 20px; }
+  .kpis .card { margin:0; }
+  .kpi-label { font-size:13px; color:var(--ink-2); margin:0 0 6px; }
+  .kpi-value { font-size:34px; line-height:1.1; font-weight:650; margin:0; }
+  .kpi-sub { font-size:13px; color:var(--ink-2); margin:8px 0 0; }
+  .kpi-sub b { color:var(--ink); font-weight:600; }
+  .good { color:var(--good); font-weight:600; }
+  h2 { font-size:17px; margin:0 0 4px; font-weight:650; }
+  .sub { color:var(--ink-2); font-size:13px; margin:0 0 12px; max-width:75ch; }
+  .legend { display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:var(--ink-2); margin:0 0 8px; }
+  .key { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:baseline; }
+  .chart { position:relative; width:100%; }
+  svg { display:block; width:100%; height:auto; overflow:visible; }
+  svg text { font:12px system-ui,-apple-system,"Segoe UI",sans-serif; fill:var(--ink-2); }
+  svg text.strong { fill:var(--ink); }
+  .tip { position:absolute; pointer-events:none; background:var(--surface); color:var(--ink); border:1px solid var(--ring);
+    box-shadow:0 4px 16px rgba(0,0,0,.12); border-radius:8px; padding:8px 10px; font-size:12px; line-height:1.45;
+    white-space:nowrap; opacity:0; transition:opacity .08s; z-index:2; }
+  .tip.on { opacity:1; }
+  .tip .t { color:var(--ink-2); }
+  details { margin-top:12px; font-size:13px; }
+  summary { cursor:pointer; color:var(--ink-2); }
+  table { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; }
+  th,td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--grid); }
+  th { color:var(--ink-2); font-weight:600; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .notes { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:16px 24px; }
+  .notes p { margin:0; font-size:14px; }
+  .notes b { display:block; margin-bottom:2px; }
+  ul.assume { margin:8px 0 0; padding-left:18px; font-size:13px; color:var(--ink-2); }
+  ul.assume li { margin:4px 0; }
+  footer { color:var(--ink-2); font-size:13px; margin-top:28px; }
+  a { color:var(--stream); }
+  :focus-visible { outline:2px solid var(--stream); outline-offset:2px; }
+  .dotg:focus-visible { outline:none; }
+  .dotg:focus-visible circle.hit { stroke:var(--stream); stroke-width:2; fill:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Data engineering · Proof of concept</p>
+  <h1>Batch vs real-time payment fraud pipeline</h1>
+  <p class="lede">Same events, same fraud rules, two delivery models. The only variable is <em>when</em> a decision lands, and whether that is before the payment is released.</p>
+  <ul class="chips" aria-label="Status and stack">
+    <li class="status">Local simulation · synthetic data</li>
+    <li class="status">AWS deployment: not yet measured</li>
+    <li>Python</li><li>Kafka-style partitioned log (in-process)</li><li>Dead-letter queue + replay</li>
+  </ul>
+
+  <section class="kpis" aria-label="Headline results" id="kpis"></section>
+
+  <section class="card" aria-labelledby="c1">
+    <h2 id="c1">Median time to decision, by pipeline (log scale)</h2>
+    <p class="sub">Each dot is the median event-to-decision time. The axis is logarithmic because the pipelines differ by about seven orders of magnitude.</p>
+    <div class="legend" aria-hidden="true"><span><i class="key" style="background:var(--stream)"></i>Streaming</span><span><i class="key" style="background:var(--batch)"></i>Batch</span></div>
+    <div class="chart" id="chart-latency"></div>
+    <details><summary>View as table</summary><div id="table-latency"></div></details>
+  </section>
+
+  <section class="card" aria-labelledby="c2">
+    <h2 id="c2">Gross exposure from fraud that was not stopped, cumulative over the simulated day</h2>
+    <p class="sub">Sum of min(amount, reimbursement cap) for fraud payments that were not stopped before release. Gross: before any cost-sharing between firms, recoveries or optional excess.</p>
+    <div class="legend" aria-hidden="true"><span><i class="key" style="background:var(--stream)"></i>Streaming</span><span><i class="key" style="background:var(--batch)"></i>Batch (any schedule: hourly, 4-hourly, nightly)</span></div>
+    <div class="chart" id="chart-exposure"></div>
+    <details><summary>View as table</summary><div id="table-exposure"></div></details>
+  </section>
+
+  <section class="card" aria-labelledby="c3">
+    <h2 id="c3">What this does and does not show</h2>
+    <div class="notes" id="notes"></div>
+  </section>
+
+  <section class="card" aria-labelledby="c4">
+    <h2 id="c4">Malformed events: dead-letter queue vs batch reject</h2>
+    <p class="sub">A few legitimate events are deliberately corrupted. Streaming parks them in a dead-letter queue and can replay the repairable ones; the batch job rejects them. Replayed events are decided about an hour later (modelled), so replay restores completeness, not prevention.</p>
+    <div id="table-dlq"></div>
+  </section>
+
+  <section class="card" aria-labelledby="c5">
+    <h2 id="c5">Assumptions and limits</h2>
+    <p class="sub" id="runmeta"></p>
+    <ul class="assume" id="assume"></ul>
+  </section>
+
+  <footer>
+    All data is synthetic. Nothing here describes a real firm or real-world detection performance. Source and benchmark:
+    <a href="https://github.com/dimawill/realtime-payments-pipeline" rel="noopener">https://github.com/dimawill/realtime-payments-pipeline</a>
+  </footer>
+</div>
+<div class="tip" id="tip" role="status"></div>
+
+<script>
+const R = {"meta":{"python":"3.13.18","platform":"Linux-6.18.44-fc-v1478-x86_64-with-glibc2.39","seed":42,"n_events":50000,"n_accounts":400,"fraud_events":500,"fraud_incidents":338,"malformed_events":186,"release_window_s":2.0,"reimbursement_cap_gbp":85000.0},"assumptions":["All data is synthetic and seeded. Nothing here is drawn from a real firm or real customers.","Fraud scoring is a transparent rule set shared by both pipelines, so decisions are identical and only timing differs. It is not a model-quality claim and detection rates should not be read as real-world performance.","Batch latency is modelled from the schedule (wait until the next run) plus that run's measured compute time.","Streaming processing time is measured per event on this machine and varies by hardware; the broker-to-consumer hop is a modelled constant.","The in-process broker reproduces Kafka-style semantics (keyed partitions, offsets, a DLQ) but is not Kafka.","A payment is 'stopped' only if it is flagged and the decision lands inside the release window.","Exposure is gross: min(amount, cap) summed over unstopped fraud, before any cost-sharing between firms, recoveries or optional excess.","The reimbursement cap and scope (Faster Payments and CHAPS, from 7 Oct 2024) follow the PSR's published APP scam rules; confirm against current rules before relying on them.","The streaming consumer is assumed to keep up with arrival rate. The in-process capacity figure excludes network, serialisation and disk I/O, so it is an upper bound, not a sizing guide.","Headline streaming latency is dominated by the modelled 5 ms hop; the measured in-process compute is microseconds. A real Kafka deployment would need to be measured.","Synthetic legitimate traffic is cleaner than real traffic, so the false-positive count is optimistic. Holding legitimate payments is a real customer cost of real-time blocking."],"streaming":{"decided_events":49898,"fraud_events":500,"fraud_detected":344,"fraud_stopped_before_release":344,"fraud_stopped_pct":68.8,"fraud_unstopped":156,"gross_exposure_gbp":92456.62,"cumulative_exposure_by_hour_gbp":[71.47,312.29,587.56,2094.73,2349.21,3965.87,11508.36,17518.43,27147.31,32451.92,40651.16,43220.27,51156.06,55379.79,58965.02,67077.2,74272.15,84869.19,86381.39,88476.58,88762.98,89121.83,90239.82,92456.62],"legit_decided":49398,"legit_flagged":1,"legit_flag_rate_pct":0.0,"latency":{"p50_s":0.005002849,"p95_s":0.005003912,"p99_s":0.0050051698300000004,"max_s":0.011519024,"mean_s":0.005003381154314049},"dlq_replay_latency_s":3600.0,"processing_ms":{"p50":0.002849,"p95":0.003912,"p99":0.005169830000000024,"max":6.519024},"modelled_hop_ms":5.0,"in_process_capacity_events_per_s":295757.0,"peak_arrival_events_per_s_in_dataset":7,"dlq":{"dlq_total":186,"consumer_lag_end":0,"dlq_by_reason":{"amount_non_positive":58,"amount_not_numeric":84,"missing_account_id":44},"dlq_replayed":84,"dlq_unrecovered":{"amount_non_positive":58,"missing_account_id":44}}},"batch":{"hourly":{"decided_events":49814,"fraud_events":500,"fraud_detected":344,"fraud_stopped_before_release":0,"fraud_stopped_pct":0.0,"fraud_unstopped":500,"gross_exposure_gbp":448604.0,"cumulative_exposure_by_hour_gbp":[8625.87,25580.72,41457.31,58178.95,80132.19,85820.12,101862.39,117529.07,140782.05,163046.73,189761.24,204226.06,234271.34,257181.08,272377.69,304043.32,327865.07,374467.14,397476.77,419373.9,426364.4,431883.22,439726.97,448604.0],"legit_decided":49314,"legit_flagged":1,"legit_flag_rate_pct":0.0,"latency":{"p50_s":1796.737130772995,"p95_s":3417.6715702471947,"p99_s":3565.3394219500015,"max_s":3599.847592225,"mean_s":1800.5595176376987},"schedule":{"interval_s":3600.0,"phase_s":0.0,"runs":24},"rejected_unrecovered":{"missing_account_id":44,"amount_non_positive":58,"amount_not_numeric":84}},"every_4h":{"decided_events":49814,"fraud_events":500,"fraud_detected":344,"fraud_stopped_before_release":0,"fraud_stopped_pct":0.0,"fraud_unstopped":500,"gross_exposure_gbp":448604.0,"cumulative_exposure_by_hour_gbp":[8625.87,25580.72,41457.31,58178.95,80132.19,85820.12,101862.39,117529.07,140782.05,163046.73,189761.24,204226.06,234271.34,257181.08,272377.69,304043.32,327865.07,374467.14,397476.77,419373.9,426364.4,431883.22,439726.97,448604.0],"legit_decided":49314,"legit_flagged":1,"legit_flag_rate_pct":0.0,"latency":{"p50_s":7193.289058797002,"p95_s":13677.498293211502,"p99_s":14256.48945619664,"max_s":14399.848158708,"mean_s":7203.560314347458},"schedule":{"interval_s":14400.0,"phase_s":0.0,"runs":6},"rejected_unrecovered":{"missing_account_id":44,"amount_non_positive":58,"amount_not_numeric":84}},"nightly_0200":{"decided_events":49814,"fraud_events":500,"fraud_detected":344,"fraud_stopped_before_release":0,"fraud_stopped_pct":0.0,"fraud_unstopped":500,"gross_exposure_gbp":448604.0,"cumulative_exposure_by_hour_gbp":[8625.87,25580.72,41457.31,58178.95,80132.19,85820.12,101862.39,117529.07,140782.05,163046.73,189761.24,204226.06,234271.34,257181.08,272377.69,304043.32,327865.07,374467.14,397476.77,419373.9,426364.4,431883.22,439726.97,448604.0],"legit_decided":49314,"legit_flagged":1,"legit_flag_rate_pct":0.0,"latency":{"p50_s":44252.02635527401,"p95_s":73097.39610527398,"p99_s":89155.05581527401,"max_s":93600.069355274,"mean_s":44425.37060847591},"schedule":{"interval_s":86400.0,"phase_s":7200.0,"runs":1},"rejected_unrecovered":{"missing_account_id":44,"amount_non_positive":58,"amount_not_numeric":84}}}};
+
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const gbp = (n) => "£" + Math.round(n).toLocaleString("en-GB");
+const gbpShort = (n) => n === 0 ? "£0" : n >= 1e6 ? "£" + (n/1e6) + "M" : "£" + (n/1e3) + "K";
+function dur(s) {
+  if (s < 1) { const ms = s * 1000; return (ms < 10 ? ms.toFixed(1) : Math.round(ms)) + " ms"; }
+  if (s < 60) return s.toFixed(1) + " s";
+  if (s < 3600) return Math.round(s / 60) + " min";
+  if (s < 86400) return (s / 3600).toFixed(1) + " h";
+  return (s / 86400).toFixed(1) + " days";
+}
+function el(name, attrs = {}, text) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+const S = R.streaming, B = R.batch;
+const batchNames = ["hourly", "every_4h", "nightly_0200"];
+const batchLabel = { hourly: "Batch · hourly", every_4h: "Batch · every 4 hours", nightly_0200: "Batch · nightly 02:00" };
+const nightly = B.nightly_0200;
+
+// ---------------------------------------------------------------- KPI tiles
+const reduction = Math.round((1 - S.gross_exposure_gbp / nightly.gross_exposure_gbp) * 100);
+const maxBatchStopped = Math.max(...batchNames.map(n => B[n].fraud_stopped_pct));
+$("kpis").innerHTML = `
+  <div class="card"><p class="kpi-label">Fraud payments stopped before release</p>
+    <p class="kpi-value">${S.fraud_stopped_pct}%</p>
+    <p class="kpi-sub">Streaming. Batch stops <b>${maxBatchStopped}%</b> at every cadence tested, because its decision arrives after release.</p></div>
+  <div class="card"><p class="kpi-label">Gross exposure, fraud not stopped</p>
+    <p class="kpi-value">${gbp(S.gross_exposure_gbp)}</p>
+    <p class="kpi-sub"><span class="good">${reduction}% lower</span> than batch (${gbp(nightly.gross_exposure_gbp)}), on ${S.fraud_events} planted fraud events.</p></div>
+  <div class="card"><p class="kpi-label">Median time to decision</p>
+    <p class="kpi-value">${dur(S.latency.p50_s)}</p>
+    <p class="kpi-sub">Streaming, of which ${S.modelled_hop_ms} ms is a <b>modelled</b> network hop; measured compute is ${(S.processing_ms.p50).toFixed(3)} ms. Nightly batch: <b>${dur(nightly.latency.p50_s)}</b>.</p></div>`;
+
+// ---------------------------------------------------------------- tooltip
+const tip = $("tip");
+function showTip(html, host, x, y) {
+  tip.innerHTML = html;
+  const hb = host.getBoundingClientRect(), pb = document.body.getBoundingClientRect();
+  tip.style.left = "0px"; tip.style.top = "0px"; tip.classList.add("on");
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let left = hb.left - pb.left + x + 12, top = hb.top - pb.top + y - th - 10;
+  if (left + tw > pb.width - 8) left = hb.left - pb.left + x - tw - 12;
+  if (top < 4) top = hb.top - pb.top + y + 14;
+  tip.style.left = Math.max(4, left) + "px"; tip.style.top = top + "px";
+}
+const hideTip = () => tip.classList.remove("on");
+
+// ---------------------------------------------------------------- chart 1: log dot plot
+const rows1 = [
+  { key: "stream", label: "Streaming consumer", lat: S.latency, color: "var(--stream)" },
+  ...batchNames.map(n => ({ key: n, label: batchLabel[n], lat: B[n].latency, color: "var(--batch)" })),
+];
+function drawLatency() {
+  const host = $("chart-latency"); host.innerHTML = "";
+  const w = Math.max(host.clientWidth, 300), padL = 8, padR = 20, top = 8, rowH = 54, axisH = 30;
+  const h = top + rows1.length * rowH + axisH, plotW = w - padL - padR;
+  const lo = -3, hi = 5;
+  const X = (v) => padL + ((Math.log10(v) - lo) / (hi - lo)) * plotW;
+  const svg = el("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img",
+    "aria-label": "Dot plot of median time to decision for streaming and three batch schedules, log scale" });
+  const ticks = [[0.001, "1 ms"], [1, "1 s"], [60, "1 min"], [3600, "1 h"], [86400, "1 day"]];
+  ticks.forEach(([v, t], i) => {
+    const x = X(v);
+    svg.appendChild(el("line", { x1: x, x2: x, y1: top, y2: h - axisH, stroke: "var(--grid)", "stroke-width": 1 }));
+    const anchor = i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle";
+    svg.appendChild(el("text", { x, y: h - axisH + 18, "text-anchor": anchor }, t));
+  });
+  svg.appendChild(el("line", { x1: padL, x2: w - padR, y1: h - axisH, y2: h - axisH, stroke: "var(--axis)", "stroke-width": 1 }));
+  rows1.forEach((r, i) => {
+    const y = top + i * rowH, cy = y + 34, x = X(r.lat.p50_s);
+    svg.appendChild(el("text", { x: padL, y: y + 14, class: "strong" }, r.label));
+    const g = el("g", { class: "dotg", tabindex: 0, role: "img",
+      "aria-label": `${r.label}: median ${dur(r.lat.p50_s)}, p95 ${dur(r.lat.p95_s)}, p99 ${dur(r.lat.p99_s)}` });
+    g.appendChild(el("circle", { class: "hit", cx: x, cy, r: 14, fill: "transparent" }));
+    g.appendChild(el("circle", { cx: x, cy, r: 6, fill: r.color, stroke: "var(--surface)", "stroke-width": 2 }));
+    svg.appendChild(g);
+    const label = dur(r.lat.p50_s), onRight = x + 14 + label.length * 7 < w - padR;
+    svg.appendChild(el("text", { x: onRight ? x + 14 : x - 14, y: cy + 4, "text-anchor": onRight ? "start" : "end", class: "strong" }, label));
+    const html = `<b>${r.label}</b><br><span class="t">median</span> ${dur(r.lat.p50_s)}<br><span class="t">p95</span> ${dur(r.lat.p95_s)}<br><span class="t">p99</span> ${dur(r.lat.p99_s)}`;
+    const on = () => showTip(html, host, x, cy);
+    g.addEventListener("pointerenter", on); g.addEventListener("focus", on);
+    g.addEventListener("pointerleave", hideTip); g.addEventListener("blur", hideTip);
+  });
+  host.appendChild(svg);
+}
+$("table-latency").innerHTML = `<table><thead><tr><th>Pipeline</th><th class="n">Median</th><th class="n">p95</th><th class="n">p99</th></tr></thead><tbody>` +
+  rows1.map(r => `<tr><td>${r.label}</td><td class="n">${dur(r.lat.p50_s)}</td><td class="n">${dur(r.lat.p95_s)}</td><td class="n">${dur(r.lat.p99_s)}</td></tr>`).join("") + `</tbody></table>`;
+
+// ---------------------------------------------------------------- chart 2: cumulative exposure lines
+function niceStep(max) {
+  const raw = max / 5, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+function drawExposure() {
+  const host = $("chart-exposure"); host.innerHTML = "";
+  const w = Math.max(host.clientWidth, 300), wide = w >= 600;
+  const padL = 48, padR = wide ? 168 : 16, top = 12, plotH = 220, axisH = 30, h = top + plotH + axisH, plotW = w - padL - padR;
+  const sCum = [0, ...S.cumulative_exposure_by_hour_gbp], bCum = [0, ...nightly.cumulative_exposure_by_hour_gbp];
+  const max = Math.max(...sCum, ...bCum), step = niceStep(max), yMax = Math.ceil(max / step) * step;
+  const X = (hr) => padL + (hr / 24) * plotW, Y = (v) => top + plotH - (v / yMax) * plotH;
+  const svg = el("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img",
+    "aria-label": "Line chart of cumulative gross exposure over the simulated day for streaming and batch" });
+  for (let v = 0; v <= yMax + 1e-9; v += step) {
+    svg.appendChild(el("line", { x1: padL, x2: w - padR, y1: Y(v), y2: Y(v), stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+    svg.appendChild(el("text", { x: padL - 8, y: Y(v) + 4, "text-anchor": "end" }, gbpShort(v)));
+  }
+  [0, 6, 12, 18, 24].forEach((hr, i) => svg.appendChild(el("text", { x: X(hr), y: top + plotH + 20,
+    "text-anchor": i === 0 ? "start" : i === 4 ? "end" : "middle" }, String(hr).padStart(2, "0") + ":00")));
+  const path = (arr) => arr.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const series = [
+    { name: "Streaming", arr: sCum, color: "var(--stream)" },
+    { name: "Batch", arr: bCum, color: "var(--batch)" },
+  ];
+  series.forEach(s => svg.appendChild(el("path", { d: path(s.arr), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" })));
+  series.forEach(s => {
+    const x = X(24), y = Y(s.arr[24]);
+    svg.appendChild(el("circle", { cx: x, cy: y, r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 }));
+    if (wide) {
+      svg.appendChild(el("text", { x: x + 12, y: y - 2, class: "strong" }, s.name));
+      svg.appendChild(el("text", { x: x + 12, y: y + 13 }, gbp(s.arr[24])));
+    }
+  });
+  const cross = el("line", { y1: top, y2: top + plotH, stroke: "var(--axis)", "stroke-width": 1, opacity: 0 });
+  const dots = series.map(s => el("circle", { r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2, opacity: 0 }));
+  svg.appendChild(cross); dots.forEach(d => svg.appendChild(d));
+  const hit = el("rect", { x: padL, y: top, width: plotW, height: plotH, fill: "transparent", tabindex: 0,
+    "aria-label": "Chart area. Use the table view below for exact values." });
+  svg.appendChild(hit);
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (w / r.width);
+    const hr = Math.max(0, Math.min(24, Math.round(((px - padL) / plotW) * 24))), x = X(hr);
+    cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("opacity", 1);
+    series.forEach((s, i) => { dots[i].setAttribute("cx", x); dots[i].setAttribute("cy", Y(s.arr[hr])); dots[i].setAttribute("opacity", 1); });
+    showTip(`<b>By ${String(hr).padStart(2, "0")}:00</b><br><i class="key" style="background:var(--stream)"></i>Streaming ${gbp(sCum[hr])}<br><i class="key" style="background:var(--batch)"></i>Batch ${gbp(bCum[hr])}`, host, x, Math.min(Y(sCum[hr]), Y(bCum[hr])));
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerleave", () => { hideTip(); cross.setAttribute("opacity", 0); dots.forEach(d => d.setAttribute("opacity", 0)); });
+  host.appendChild(svg);
+}
+$("table-exposure").innerHTML = `<table><thead><tr><th>Cumulative by end of hour</th><th class="n">Streaming</th><th class="n">Batch (any schedule)</th></tr></thead><tbody>` +
+  S.cumulative_exposure_by_hour_gbp.map((v, i) => `<tr><td>${String(i + 1).padStart(2, "0")}:00</td><td class="n">${gbp(v)}</td><td class="n">${gbp(nightly.cumulative_exposure_by_hour_gbp[i])}</td></tr>`).join("") + `</tbody></table>`;
+
+// ---------------------------------------------------------------- notes, DLQ table, assumptions
+const missed = S.fraud_events - S.fraud_stopped_before_release;
+$("notes").innerHTML = `
+  <p><b>No batch cadence prevents loss.</b>Hourly, 4-hourly and nightly all stop ${maxBatchStopped}%. A faster batch shortens time to detection, which helps recall and freezing onward funds, but it does not stop the payment.</p>
+  <p><b>Streaming is only as good as its rules.</b>${missed} of ${S.fraud_events} planted fraud events still got through, mostly deliberately subtle ones. Both pipelines flag the same payments; only the timing differs.</p>
+  <p><b>Real-time blocking has a customer cost.</b>${S.legit_flagged} of ${S.legit_decided.toLocaleString("en-GB")} legitimate payments were flagged. Synthetic traffic is cleaner than real traffic, so treat this as optimistic.</p>
+  <p><b>The 5 ms is partly modelled.</b>Measured in-process compute is microseconds; the network hop is a ${S.modelled_hop_ms} ms constant. A real deployment needs measuring before quoting latency.</p>`;
+
+const reasons = Object.keys(S.dlq.dlq_by_reason);
+$("table-dlq").innerHTML = `<div style="overflow-x:auto"><table><thead><tr><th>Failure reason</th><th class="n">Events</th><th class="n">Stream replay</th><th class="n">Batch recovery</th></tr></thead><tbody>` +
+  reasons.map(r => { const total = S.dlq.dlq_by_reason[r], dead = S.dlq.dlq_unrecovered[r] || 0;
+    return `<tr><td style="white-space:nowrap">${r.replace(/_/g, " ")}</td><td class="n">${total}</td><td class="n">${total - dead}</td><td class="n">0</td></tr>`; }).join("") + `</tbody></table></div>`;
+
+$("runmeta").textContent = `${R.meta.n_events.toLocaleString("en-GB")} synthetic events · ${R.meta.n_accounts} accounts · seed ${R.meta.seed} · ${R.meta.fraud_events} planted fraud events in ${R.meta.fraud_incidents} incidents · release window ${R.meta.release_window_s} s · Python ${R.meta.python}`;
+R.assumptions.forEach(a => { const li = document.createElement("li"); li.textContent = a; $("assume").appendChild(li); });
+
+// ---------------------------------------------------------------- render + responsive
+function drawAll() { drawLatency(); drawExposure(); }
+drawAll();
+let t; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(drawAll, 80); }).observe(document.querySelector(".wrap"));
+</script>
+</body>
+</html>
