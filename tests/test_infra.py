@@ -41,3 +41,20 @@ def test_no_public_surface(tpl):
     tpl.resource_count_is("AWS::ApiGateway::RestApi", 0)
     tpl.resource_count_is("AWS::Lambda::Url", 0)
     tpl.resource_count_is("AWS::S3::Bucket", 0)
+
+
+def _synth(ctx):
+    app = cdk.App(context=ctx)
+    return Template.from_stack(RealtimePaymentsStack(app, "T2", stage="test"))
+
+
+def test_default_consumer_is_polling_and_efo_is_opt_in():
+    _synth({}).resource_count_is("AWS::Kinesis::StreamConsumer", 0)
+    efo = _synth({"consumer": "efo"})
+    efo.resource_count_is("AWS::Kinesis::StreamConsumer", 1)
+    efo.has_resource_properties("AWS::Lambda::EventSourceMapping", {"BisectBatchOnFunctionError": True})
+
+
+def test_bad_consumer_mode_is_rejected():
+    with pytest.raises(Exception):
+        _synth({"consumer": "nope"})

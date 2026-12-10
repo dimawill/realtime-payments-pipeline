@@ -56,11 +56,24 @@ class RealtimePaymentsStack(Stack):
         decisions.grant_read_write_data(fn)
         dlq.grant_send_messages(fn)
 
-        fn.add_event_source(sources.KinesisEventSource(
-            stream, starting_position=lambda_.StartingPosition.LATEST, batch_size=100,
+        # consumer=polling (default): standard shared-throughput consumer, polled about once a second per shard.
+        # consumer=efo: enhanced fan-out, records are pushed to the function.
+        # Both deliver the same records to the same handler; only delivery latency differs.
+        mode = self.node.try_get_context("consumer") or "polling"
+        if mode not in ("polling", "efo"):
+            raise ValueError("context 'consumer' must be 'polling' or 'efo'")
+        source_args = dict(
+            starting_position=lambda_.StartingPosition.LATEST, batch_size=100,
             max_batching_window=Duration.seconds(0), parallelization_factor=1,
             bisect_batch_on_error=True, retry_attempts=3, on_failure=sources.SqsDlq(dlq),
-        ))
+        )
+        if mode == "efo":
+            consumer = kinesis.StreamConsumer(self, "ScorerConsumer", stream=stream,
+                                              stream_consumer_name=f"scorer-{stage}")
+            fn.add_event_source(sources.KinesisConsumerEventSource(consumer, **source_args))
+        else:
+            fn.add_event_source(sources.KinesisEventSource(stream, **source_args))
+        cdk.CfnOutput(self, "ConsumerMode", value=mode)
 
         cw.Alarm(self, "DlqNotEmpty", metric=dlq.metric_approximate_number_of_messages_visible(period=Duration.minutes(5)),
                  threshold=1, evaluation_periods=1, comparison_operator=cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
