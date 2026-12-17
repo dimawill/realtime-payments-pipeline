@@ -19,7 +19,7 @@ The detection is identical in both. Batch finds the same 344. It finds them afte
 Why it matters now: since 7 October 2024, the PSR's APP fraud reimbursement rules cover Faster Payments and CHAPS, with a £85,000 cap per claim. Exposure is no longer someone else's problem.
 
 What's in it:
-- Kinesis → Lambda → DynamoDB, with an SQS dead-letter queue and replay
+- Kinesis → Lambda → DynamoDB, with an SQS dead-letter queue (dead-letter replay is in the local version)
 - One shared scorer, so the comparison isolates timing
 - AWS CDK (Python), tests for decision parity with the local version
 - On AWS, measured: median 134 ms, p95 252 ms, p99 335 ms, slowest 1.04 s (5,000 events at 40/s, cold starts included). Same decisions as the local run, event for event.
@@ -29,6 +29,7 @@ The honest part: my local model assumed a 5 ms hop. My first AWS runs showed 31 
 What it isn't: synthetic data, a transparent rule set rather than a model, gross exposure before cost-sharing or recoveries, one run per configuration in one region, latency measured from Kinesis arrival (not from the payment app). I also haven't isolated how much of the gain is enhanced fan-out and how much is steadier load.
 
 Code, tests and the benchmark are open: https://github.com/dimawill/realtime-payments-pipeline
+Portfolio write-up: https://portfolio.cloudheightsolutions.com/pocs/realtime-payments-pipeline/
 
 If you run payments engineering at a PSP or EMI: how long does your slowest fraud decision take today, and does anyone know?
 
